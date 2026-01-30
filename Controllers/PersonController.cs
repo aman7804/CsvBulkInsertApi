@@ -15,7 +15,7 @@ namespace CsvBulkInsertApi.Controllers
         public IActionResult AddBlukData() {
             try
             {
-                _utils.ReadCsvData(csvPath);
+                _utils.ReadCsvAndBulkInsert(csvPath);
                 return Ok();
             }
             catch(Exception e)

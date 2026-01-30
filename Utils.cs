@@ -1,62 +1,46 @@
 ﻿using System.Globalization;
-using AutoMapper;
-using CsvBulkInsertApi.Models;
-using Microsoft.EntityFrameworkCore;
+using CsvBulkInsertApi;
+using CsvHelper;
+using FastMember;
+using Microsoft.Data.SqlClient;
 
-namespace CsvBulkInsertApi
+public class Utils
 {
-    public class Utils
+    private readonly MyDbContext _context;
+    private readonly IConfiguration _config;
+
+    public Utils(MyDbContext context, IConfiguration config)
     {
-        private readonly IMapper _mapper;
-        private readonly MyDbContext _context;
+        _context = context;
+        _config = config;
+    }
 
-        public Utils(IMapper mapper, MyDbContext context)
+    public void ReadCsvAndBulkInsert(string path)
+    {
+        using var connection = new SqlConnection(_config.GetConnectionString("Default"));
+        connection.Open();
+
+        using var bulkCopy = new SqlBulkCopy(connection)
         {
-            _mapper = mapper;
-            _context = context;
-        }
-        public void ReadCsvData(string filePath)
-        {
-            var batchSize = 5000;
-            //var counter = 0;
-            var batch = new List<PersonFromCsv>(batchSize);
+            DestinationTableName = "Persons",
+            BatchSize = 5000
+        };
 
-            using var reader = new StreamReader(filePath);
-            using var csv = new CsvHelper.CsvReader(reader, CultureInfo.InvariantCulture);
+        bulkCopy.ColumnMappings.Add("Name", "Name");
+        bulkCopy.ColumnMappings.Add("Age", "Age");
+        bulkCopy.ColumnMappings.Add("City", "City");
 
-            foreach (var record in csv.GetRecords<PersonFromCsv>())
-            {
-                batch.Add(record);
+        using var objectReader = ObjectReader.Create(ReadCsvStream(path), "Name", "Age", "City");
 
-                if (batch.Count == batchSize)
-                {
-                    //counter++; // your SqlBulkCopy method
-                    BulkInsert(batch);
-                    batch.Clear();      // free memory
-                }
-            }
+        bulkCopy.WriteToServer(objectReader);
+    }
 
-            //counter *= batchSize;
+    private IEnumerable<PersonFromCsv> ReadCsvStream(string path)
+    {
+        using var reader = new StreamReader(path);
+        using var csv = new CsvReader(reader, CultureInfo.InvariantCulture);
 
-            // insert remaining records
-            if (batch.Count > 0)
-            {
-                //counter += batch.Count;
-                BulkInsert(batch);
-            }
-        }
-
-        public void BulkInsert(List<PersonFromCsv> batch)
-        {
-            var entities = _mapper.Map<List<Person>>(batch);
-
-            _context.ChangeTracker.AutoDetectChangesEnabled = false;
-
-            _context.Persons.AddRange(entities);
-            _context.SaveChanges();
-
-            _context.ChangeTracker.Clear(); // VERY IMPORTANT
-        }
-
+        foreach (var record in csv.GetRecords<PersonFromCsv>())
+            yield return record;
     }
 }
